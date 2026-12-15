@@ -1053,6 +1053,7 @@ impl<
             self.transaction_params.file_params.progress,
             read_len,
         )?;
+        self.transaction_params.file_params.progress += read_len;
         Ok(true)
     }
 
@@ -1085,7 +1086,6 @@ impl<
             None,
             &self.pdu_and_cksum_buffer.borrow()[0..written_len],
         )?;
-        self.transaction_params.file_params.progress += size;
         Ok(())
     }
 
@@ -2545,6 +2545,66 @@ mod tests {
         tb.acknowledge_eof_pdu(&mut user, &transfer_info);
         tb.finish_handling(&mut user, &transfer_info);
         tb.common_finished_pdu_ack_check();
+    }
+
+    #[test]
+    fn test_nak_during_file_transfer_does_not_skip_file_data() {
+        let mut tb = SourceHandlerTestbench::new(TransmissionMode::Acknowledged, false, 128);
+        let mut file = OpenOptions::new()
+            .write(true)
+            .open(&tb.srcfile)
+            .expect("opening file failed");
+        let mut rand_data = [0u8; 300];
+        rand::rng().fill(&mut rand_data[..]);
+        file.write_all(&rand_data)
+            .expect("writing file content failed");
+        drop(file);
+        let file_size = rand_data.len() as u64;
+        let mut digest = CRC_32.digest();
+        digest.update(&rand_data);
+        let checksum = digest.finalize();
+        let put_request = PutRequestOwned::new_regular_request(
+            REMOTE_ID.into(),
+            &tb.srcfile,
+            &tb.destfile,
+            Some(TransmissionMode::Acknowledged),
+            Some(false),
+        )
+        .expect("creating put request failed");
+        let mut user = tb.create_user(0, file_size);
+        let transfer_info =
+            tb.common_file_transfer_init_with_metadata_check(&mut user, put_request, file_size);
+        let seg_len = calculate_max_file_seg_len_for_max_packet_len_and_pdu_header(
+            &transfer_info.pdu_header,
+            tb.max_packet_len,
+            None,
+        );
+        tb.check_next_file_pdu(0, &rand_data[0..seg_len]);
+
+        // The destination re-requests the first segment before the rest of the file was sent.
+        tb.nak_for_file_segments(&mut user, &transfer_info, &[(0, seg_len as u32)]);
+        tb.check_next_file_pdu(0, &rand_data[0..seg_len]);
+        while tb.handler.step() != TransactionStep::WaitingForEofAck {
+            tb.handler.state_machine_no_packet(&mut user).unwrap();
+        }
+        for (idx, segment) in rand_data.chunks(seg_len).enumerate().skip(1) {
+            tb.check_next_file_pdu((idx * seg_len) as u64, segment);
+        }
+        tb.common_eof_pdu_check(
+            &mut user,
+            transfer_info.closure_requested,
+            EofParams::new_success(file_size, checksum),
+            1,
+        );
+
+        tb.acknowledge_eof_pdu(&mut user, &transfer_info);
+        tb.finish_handling(&mut user, &transfer_info);
+        tb.common_finished_pdu_ack_check();
+        user.verify_finished_indication_retained(
+            DeliveryCode::Complete,
+            ConditionCode::NoError,
+            transfer_info.id,
+        );
     }
 
     /// Regression test for the CFDP Proxy Put Request use case (CCSDS 727.0-B-5 6.1): a

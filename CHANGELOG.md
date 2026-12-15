@@ -78,6 +78,8 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
   behind for the next transaction on the same handler instance.
 - The source now retransmits every chunk of a requested range, including ranges that span
   multiple file data packets.
+- A retransmission during the original transfer now preserves the offset of the next unsent
+  byte. Previously the sender could skip file data after handling a NAK.
 
 # [v0.3.0] 2025-09-25
 
