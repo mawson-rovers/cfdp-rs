@@ -787,7 +787,7 @@ impl<
                     return Err(SourceError::InvalidNakPdu);
                 }
                 let mut missing_chunk_len = segment_req.1 - segment_req.0;
-                let current_offset = segment_req.0;
+                let mut current_offset = segment_req.0;
                 while missing_chunk_len > 0 {
                     let chunk_size = core::cmp::min(
                         missing_chunk_len,
@@ -795,7 +795,8 @@ impl<
                     );
                     self.prepare_and_send_file_data_pdu(current_offset, chunk_size)?;
                     sent_packets += 1;
-                    missing_chunk_len -= missing_chunk_len;
+                    current_offset += chunk_size;
+                    missing_chunk_len -= chunk_size;
                 }
             }
         }
@@ -2513,6 +2514,37 @@ mod tests {
             ConditionCode::NoError,
             transfer_info.id,
         );
+    }
+
+    #[test]
+    fn test_nak_for_gap_spanning_multiple_segments() {
+        let mut user = TestCfdpUser::default();
+        let mut tb = SourceHandlerTestbench::new(TransmissionMode::Acknowledged, false, 128);
+        let mut file = OpenOptions::new()
+            .write(true)
+            .open(&tb.srcfile)
+            .expect("opening file failed");
+        let mut rand_data = [0u8; 140];
+        rand::rng().fill(&mut rand_data[..]);
+        file.write_all(&rand_data)
+            .expect("writing file content failed");
+        drop(file);
+        let (transfer_info, fd_pdus) =
+            tb.generic_file_transfer(&mut user, false, rand_data.to_vec());
+        assert_eq!(fd_pdus, 2);
+        let seg_len = calculate_max_file_seg_len_for_max_packet_len_and_pdu_header(
+            &transfer_info.pdu_header,
+            tb.max_packet_len,
+            None,
+        );
+        tb.nak_for_file_segments(&mut user, &transfer_info, &[(0, 140)]);
+        tb.check_next_file_pdu(0, &rand_data[0..seg_len]);
+        tb.check_next_file_pdu(seg_len as u64, &rand_data[seg_len..]);
+        assert!(tb.all_fault_queues_empty());
+
+        tb.acknowledge_eof_pdu(&mut user, &transfer_info);
+        tb.finish_handling(&mut user, &transfer_info);
+        tb.common_finished_pdu_ack_check();
     }
 
     /// Regression test for the CFDP Proxy Put Request use case (CCSDS 727.0-B-5 6.1): a
