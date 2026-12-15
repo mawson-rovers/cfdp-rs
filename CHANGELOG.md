@@ -76,6 +76,12 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 - Destination handler's `reset` now also clears `lost_segment_tracker`. That field lives outside
   `TransactionParams`, so a transaction cancelled or abandoned while a gap was still open left it
   behind for the next transaction on the same handler instance.
+- The source now retransmits every chunk of a requested range, including ranges that span
+  multiple file data packets.
+- A retransmission during the original transfer now preserves the offset of the next unsent
+  byte. Previously the sender could skip file data after handling a NAK.
+- Borrowed put requests now include the supplied filestore requests in Metadata PDUs.
+  Previously the sender omitted those requests and encoded each message to user twice.
 
 # [v0.3.0] 2025-09-25
 
