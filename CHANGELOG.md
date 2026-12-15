@@ -80,6 +80,8 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
   multiple file data packets.
 - A retransmission during the original transfer now preserves the offset of the next unsent
   byte. Previously the sender could skip file data after handling a NAK.
+- Borrowed put requests now include the supplied filestore requests in Metadata PDUs.
+  Previously the sender omitted those requests and encoded each message to user twice.
 
 # [v0.3.0] 2025-09-25
 

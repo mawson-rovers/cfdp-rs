@@ -148,7 +148,7 @@ impl ReadablePutRequest for PutRequest<'_, '_, '_, '_, '_, '_> {
     }
 
     fn fs_requests(&self) -> Option<impl Iterator<Item = Tlv<'_>>> {
-        if let Some(fs_requests) = self.msgs_to_user {
+        if let Some(fs_requests) = self.fs_requests {
             return Some(fs_requests.iter().copied());
         }
         None
@@ -842,6 +842,18 @@ mod tests {
             assert_eq!(msg_to_user_tlv.value(), msg_to_user.value());
             assert_eq!(msg_to_user_tlv.tlv_type().unwrap(), TlvType::MsgToUser);
         }
+    }
+
+    #[test]
+    fn metadata_options_preserve_filestore_request_and_message() {
+        // Create file "a", and send message [1, 2, 3].
+        let requests = [Tlv::new(TlvType::FilestoreRequest, &[0, 1, b'a']).unwrap()];
+        let messages = [MsgToUserTlv::new(&[1, 2, 3]).unwrap().to_tlv()];
+        let mut request = PutRequest::new_msgs_to_user_only(DEST_ID.into(), &messages).unwrap();
+        request.fs_requests = Some(&requests);
+        let mut cache = StaticPutRequestCacher::<128>::new();
+        cache.set(&request).unwrap();
+        assert_eq!(cache.opts_slice(), &[0, 3, 0, 1, b'a', 2, 3, 1, 2, 3]);
     }
 
     #[test]
